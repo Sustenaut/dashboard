@@ -1,4 +1,5 @@
 {
+  "version": 2,
   "uses": [
     {
       "plugin": "bitwarden.secrets",
@@ -49,10 +50,9 @@
       "mode": "required"
     },
     {
-      "plugin": "sonarcloud.read",
+      "plugin": "sonarcloud.scan",
       "paths": [
-        ".github/workflows/main.yml",
-        ".github/workflows/pr.yml"
+        ".github/workflows/ci.yml"
       ],
       "mode": "required"
     },
