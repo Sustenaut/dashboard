@@ -39,6 +39,10 @@ Feature: The rest of the dashboard and how it is served
     When I GET "/assets/..%2Fpackage.json"
     Then the answer is 404
 
+  Scenario: A leading slash does not reach outside the folder
+    When I GET "/assets//etc/hosts.css"
+    Then the answer is 404
+
   Scenario: A page that does not exist is not found
     Given a person who has signed in
     When I GET "/nowhere"

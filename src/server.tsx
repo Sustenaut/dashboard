@@ -3,7 +3,7 @@
 import { randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { extname, join, normalize } from "node:path";
+import { extname, resolve, sep } from "node:path";
 import type { Config } from "./config";
 import { GitHub, type Auth } from "./github";
 import { readOrg, type Call } from "./probes";
@@ -38,6 +38,7 @@ const TYPES: Record<string, string> = { ".css": "text/css; charset=utf-8", ".wof
 export function createHandler(config: Config, fetcher: typeof fetch = fetch, now: () => Date = () => new Date()) {
   const gh = new GitHub(config.githubApi, config.githubWeb, fetcher);
   const callback = `${config.publicUrl}/auth/callback`;
+  const assets = resolve(config.publicDir);
   const app = (): Auth => ({ kind: "app", token: GitHub.appJwt(config.appId, config.appKey) });
   let slug: string | undefined;
 
@@ -81,7 +82,7 @@ export function createHandler(config: Config, fetcher: typeof fetch = fetch, now
       };
     }
     if (!ORG.test(org)) return { error: "That is not a GitHub organization name." };
-    const lookup = await gh.call("GET", `/orgs/${org}/installation`, app());
+    const lookup = await gh.call("GET", `/orgs/${encodeURIComponent(org)}/installation`, app());
     const lookupCall: Call = {
       way: "A",
       endpoint: lookup.endpoint,
@@ -89,7 +90,11 @@ export function createHandler(config: Config, fetcher: typeof fetch = fetch, now
       note: "the reader app's installation on the org",
     };
     if (lookup.status === 200 && typeof lookup.body?.id === "number") {
-      const minted = await gh.call("POST", `/app/installations/${lookup.body.id}/access_tokens`, app());
+      const minted = await gh.call(
+        "POST",
+        `/app/installations/${encodeURIComponent(lookup.body.id)}/access_tokens`,
+        app(),
+      );
       const mintCall: Call = {
         way: "A",
         endpoint: minted.endpoint,
@@ -119,14 +124,15 @@ export function createHandler(config: Config, fetcher: typeof fetch = fetch, now
     if (req.method === "GET" && path === "/healthz") return send(res, 200, "ok", { "content-type": "text/plain" });
 
     if (req.method === "GET" && path.startsWith("/assets/")) {
-      const rel = normalize(path.slice("/assets/".length));
-      if (rel.startsWith("..") || !TYPES[extname(rel)])
+      // Resolved, then held inside the public folder: "./" keeps a leading slash relative.
+      const file = resolve(assets, "./" + path.slice("/assets/".length));
+      if (!file.startsWith(assets + sep) || !TYPES[extname(file)])
         return send(res, 404, "not found", { "content-type": "text/plain" });
       try {
-        const body = await readFile(join(config.publicDir, rel));
+        const body = await readFile(file);
         res.writeHead(200, {
           ...HEADERS,
-          "content-type": TYPES[extname(rel)],
+          "content-type": TYPES[extname(file)],
           "cache-control": "public, max-age=3600",
         });
         return void res.end(body);
@@ -195,7 +201,7 @@ export function createHandler(config: Config, fetcher: typeof fetch = fetch, now
         const org = url.searchParams.get("org") ?? "";
         const name = ORG.test(org) ? await appSlug() : undefined;
         if (!name) return redirect(res, "/wizard");
-        const target = await gh.call("GET", `/orgs/${org}`, { kind: "user", token: session.token });
+        const target = await gh.call("GET", `/orgs/${encodeURIComponent(org)}`, { kind: "user", token: session.token });
         const id = target.status === 200 && typeof target.body?.id === "number" ? target.body.id : undefined;
         return redirect(res, gh.installUrl(name, id));
       }
@@ -203,7 +209,7 @@ export function createHandler(config: Config, fetcher: typeof fetch = fetch, now
         // GitHub's Setup URL, after an install: back to step 1 for that org.
         const id = url.searchParams.get("installation_id") ?? "";
         if (!/^\d+$/.test(id)) return redirect(res, "/wizard");
-        const inst = await gh.call("GET", `/app/installations/${id}`, app());
+        const inst = await gh.call("GET", `/app/installations/${encodeURIComponent(id)}`, app());
         const login = inst.status === 200 ? inst.body?.account?.login : undefined;
         return redirect(
           res,
