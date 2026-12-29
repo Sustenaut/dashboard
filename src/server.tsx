@@ -1,9 +1,10 @@
 // The dashboard's HTTP server: node:http, no framework, no database. Pages are drawn on the
 // server with @sustenaut/ui and carry no script. The session is one sealed cookie (session.ts).
 import { randomBytes } from "node:crypto";
+import { readdirSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { extname, resolve, sep } from "node:path";
+import { extname, join, sep } from "node:path";
 import type { Config } from "./config";
 import { GitHub, type Auth } from "./github";
 import { readOrg, type Call } from "./probes";
@@ -38,7 +39,12 @@ const TYPES: Record<string, string> = { ".css": "text/css; charset=utf-8", ".wof
 export function createHandler(config: Config, fetcher: typeof fetch = fetch, now: () => Date = () => new Date()) {
   const gh = new GitHub(config.githubApi, config.githubWeb, fetcher);
   const callback = `${config.publicUrl}/auth/callback`;
-  const assets = resolve(config.publicDir);
+  // What /assets/ serves, by its name there: a request picks from this list and never builds a path.
+  const assets = new Map(
+    readdirSync(config.publicDir, { recursive: true, encoding: "utf8" })
+      .filter((name) => TYPES[extname(name)])
+      .map((name) => [name.split(sep).join("/"), join(config.publicDir, name)]),
+  );
   const app = (): Auth => ({ kind: "app", token: GitHub.appJwt(config.appId, config.appKey) });
   let slug: string | undefined;
 
@@ -124,10 +130,8 @@ export function createHandler(config: Config, fetcher: typeof fetch = fetch, now
     if (req.method === "GET" && path === "/healthz") return send(res, 200, "ok", { "content-type": "text/plain" });
 
     if (req.method === "GET" && path.startsWith("/assets/")) {
-      // Resolved, then held inside the public folder: "./" keeps a leading slash relative.
-      const file = resolve(assets, "./" + path.slice("/assets/".length));
-      if (!file.startsWith(assets + sep) || !TYPES[extname(file)])
-        return send(res, 404, "not found", { "content-type": "text/plain" });
+      const file = assets.get(path.slice("/assets/".length));
+      if (!file) return send(res, 404, "not found", { "content-type": "text/plain" });
       try {
         const body = await readFile(file);
         res.writeHead(200, {
