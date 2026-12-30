@@ -18,12 +18,9 @@ await build({
   banner: { js: "import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);" },
   logLevel: "warning",
 });
-execFileSync(
-  "npx",
-  ["--no-install", "@tailwindcss/cli", "-i", "src/app.css", "-o", "dist/public/app.css", "--minify"],
-  {
-    stdio: "inherit",
-  },
-);
+// By its path, so that nothing is looked up on PATH.
+execFileSync("node_modules/.bin/tailwindcss", ["-i", "src/app.css", "-o", "dist/public/app.css", "--minify"], {
+  stdio: "inherit",
+});
 const fonts = "node_modules/@sustenaut/theme/fonts";
 for (const f of readdirSync(fonts)) cpSync(`${fonts}/${f}`, `dist/public/fonts/${f}`);
