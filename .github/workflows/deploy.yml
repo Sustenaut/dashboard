@@ -18,11 +18,12 @@ on:
 permissions:
   actions: read
   contents: read
+  deployments: write
   packages: write
 
 jobs:
   deploy:
-    uses: Sustenaut/pubdeploy/.github/workflows/k8s-deploy.yml@690a711045e384ad84faf3d6cebbdcd3c75dc739 # v0.20.4
+    uses: Sustenaut/pubdeploy/.github/workflows/k8s-deploy.yml@1e72f2b9084c23257168e0d215bf19909a9c7f29 # v0.23.0
     with:
       image: ghcr.io/sustenaut/dashboard
       deploys: k8s dashboard DEPLOY_DASHBOARD
