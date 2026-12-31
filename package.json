@@ -43,7 +43,7 @@
     "url": "git+https://github.com/Sustenaut/dashboard.git"
   },
   "overrides": {
-    "glob": "14.0.6",
+    "glob": "15.0.17",
     "minimatch": "11.0.28",
     "semver@>=7.0.0 <7.8.6": ">=7.8.6 <8.0.0"
   }
