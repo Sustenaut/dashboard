@@ -67,12 +67,29 @@ export function createHandler(config: Config, fetcher: typeof fetch = fetch, now
     return slug;
   }
 
-  async function installedOrgs(s: Session): Promise<string[]> {
+  /** The orgs the reader app is on that the person's own token can see. */
+  async function installations(s: Session): Promise<{ id: number; org: string }[]> {
     const a = await gh.call("GET", "/user/installations?per_page=100", { kind: "user", token: s.token });
     if (a.status !== 200 || !Array.isArray(a.body?.installations)) return [];
     return a.body.installations
       .filter((i: any) => i?.account?.type === "Organization" && typeof i.account.login === "string")
-      .map((i: any) => i.account.login as string);
+      .map((i: any) => ({ id: i.id as number, org: i.account.login as string }));
+  }
+  const installedOrgs = async (s: Session) => (await installations(s)).map((i) => i.org);
+
+  /** The app's key for one org, given only when the person's own token shows them to be an active
+   *  owner there. Every handler that asks about an org as the app gets its key here. Without it,
+   *  status is GitHub's answer about the membership (200: a member, but no active owner). */
+  async function appForOwner(s: Session, org: string): Promise<{ key?: Auth; status: number }> {
+    const path = `/user/memberships/orgs/${encodeURIComponent(org)}`;
+    const a = await gh.call("GET", path, { kind: "user", token: s.token });
+    const owner = a.status === 200 && a.body?.state === "active" && a.body?.role === "admin";
+    return { key: owner ? app() : undefined, status: a.status };
+  }
+
+  async function offerInstall(org: string): Promise<WizardState> {
+    if (!(await appSlug())) return { org, error: "The dashboard could not read its own GitHub App. Try again later." };
+    return { org, installed: false, installUrl: `/wizard/install?org=${encodeURIComponent(org)}` };
   }
 
   async function wizard(s: Session, org: string | undefined): Promise<WizardState> {
@@ -88,7 +105,13 @@ export function createHandler(config: Config, fetcher: typeof fetch = fetch, now
       };
     }
     if (!ORG.test(org)) return { error: "That is not a GitHub organization name." };
-    const lookup = await gh.call("GET", `/orgs/${encodeURIComponent(org)}/installation`, app());
+    const { key, status } = await appForOwner(s, org);
+    if (!key) {
+      // Not an owner, or not one GitHub can confirm (the app is not on the org yet): one answer for all.
+      if ([200, 403, 404].includes(status)) return offerInstall(org);
+      return { org, error: `GitHub would not say whether you own ${org} (HTTP ${status}).` };
+    }
+    const lookup = await gh.call("GET", `/orgs/${encodeURIComponent(org)}/installation`, key);
     const lookupCall: Call = {
       way: "A",
       endpoint: lookup.endpoint,
@@ -99,7 +122,7 @@ export function createHandler(config: Config, fetcher: typeof fetch = fetch, now
       const minted = await gh.call(
         "POST",
         `/app/installations/${encodeURIComponent(lookup.body.id)}/access_tokens`,
-        app(),
+        key,
       );
       const mintCall: Call = {
         way: "A",
@@ -116,8 +139,7 @@ export function createHandler(config: Config, fetcher: typeof fetch = fetch, now
     }
     if (lookup.status !== 404)
       return { org, error: `GitHub would not say whether the reader app is on ${org} (HTTP ${lookup.status}).` };
-    if (!(await appSlug())) return { org, error: "The dashboard could not read its own GitHub App. Try again later." };
-    return { org, installed: false, installUrl: `/wizard/install?org=${encodeURIComponent(org)}` };
+    return offerInstall(org);
   }
 
   return async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
@@ -210,15 +232,13 @@ export function createHandler(config: Config, fetcher: typeof fetch = fetch, now
         return redirect(res, gh.installUrl(name, id));
       }
       case "/setup": {
-        // GitHub's Setup URL, after an install: back to step 1 for that org.
+        // GitHub's Setup URL, after an install: back to step 1 for that org, if they own it. The id
+        // is looked up with the person's own token.
         const id = url.searchParams.get("installation_id") ?? "";
         if (!/^\d+$/.test(id)) return redirect(res, "/wizard");
-        const inst = await gh.call("GET", `/app/installations/${encodeURIComponent(id)}`, app());
-        const login = inst.status === 200 ? inst.body?.account?.login : undefined;
-        return redirect(
-          res,
-          typeof login === "string" && ORG.test(login) ? `/wizard?org=${encodeURIComponent(login)}` : "/wizard",
-        );
+        const org = (await installations(session)).find((i) => String(i.id) === id)?.org;
+        const owned = org !== undefined && ORG.test(org) && (await appForOwner(session, org)).key;
+        return redirect(res, owned ? `/wizard?org=${encodeURIComponent(org)}` : "/wizard");
       }
       case "/project":
       case "/infra":

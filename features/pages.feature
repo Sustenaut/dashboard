@@ -16,6 +16,7 @@ Feature: The rest of the dashboard and how it is served
 
   Scenario: The workspace lists the orgs the reader app is on
     Given a person who has signed in
+    And they own the org "Visit-ee" and are a member of "other-org"
     And the reader app is installed on "Visit-ee"
     When I GET "/"
     Then the answer includes 'href="/wizard?org=Visit-ee"'

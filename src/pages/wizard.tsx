@@ -250,6 +250,9 @@ function StepOne({ s }: { s: WizardState }) {
           <a href="/wizard" className="text-link">
             Pick another org
           </a>
+          <span className="w-full text-sm text-muted">
+            Already installed? Only an owner of the org can see what the app reads.
+          </span>
         </div>
       )}
       {s.report && <Readings report={s.report} />}

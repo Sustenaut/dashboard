@@ -31,6 +31,10 @@ user-to-server token from signing in through the same app. The Diagnostics table
 field, what each way read, from which endpoint and with which HTTP status ("from plan" when a
 value only comes from the plan's published limits), and then every call made.
 
+The app's key is used for an org only when the person's own token shows that they are an active
+owner there (`GET /user/memberships/orgs/{org}`); `appForOwner` in `src/server.tsx` is where every
+handler gets it. Anyone else gets the page of an org without the app.
+
 The app ([github-app/reader-test.json](github-app/reader-test.json)) asks for organization
 **Administration**, **Plan** and **Members**, read only, and no repository permission.
 
