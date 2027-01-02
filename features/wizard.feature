@@ -79,3 +79,29 @@ Feature: Step 1 of the wizard: link an org and read what the reader app may see
     When I GET "/wizard?org=../app"
     Then the page says "That is not a GitHub organization name."
     And GitHub was not asked about "/orgs/../app"
+
+  Scenario Outline: The app's readings are for an org's active owners
+    Given they have not yet accepted to own "invited-org"
+    And the reader app is installed on "<org>"
+    When I GET "/wizard?org=<org>"
+    Then the page says "Install Sustenaut reader on <org>"
+    And the page says "Only an owner of the org can see what the app reads."
+    And the page does not say "What we read from"
+    And GitHub was not asked about "<org>" as the app
+    When I GET "/setup?installation_id=42&setup_action=install"
+    Then the answer is 303
+    And the answer redirects to "/wizard"
+    And GitHub was not asked about "<org>" as the app
+
+    Examples:
+      | org         | who they are there       |
+      | strange-org | a stranger               |
+      | other-org   | a member, not an owner   |
+      | invited-org | invited, not yet active  |
+
+  Scenario: When GitHub will not say who owns the org, nothing is read
+    Given the reader app is installed on "Visit-ee"
+    And GitHub answers HTTP 502 about one membership
+    When I GET "/wizard?org=Visit-ee"
+    Then the page says "GitHub would not say whether you own Visit-ee (HTTP 502)."
+    And GitHub was not asked about "Visit-ee" as the app

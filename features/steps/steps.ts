@@ -24,6 +24,14 @@ Given(
   },
 );
 
+Given("they have not yet accepted to own {string}", function (this: Dashboard, org: string) {
+  this.github.memberships.push({ org, role: "admin", state: "pending" });
+});
+
+Given("GitHub answers HTTP {int} about one membership", function (this: Dashboard, status: number) {
+  this.github.membershipFails = status;
+});
+
 Given("the reader app is installed on {string}", function (this: Dashboard, org: string) {
   this.github.installations.set(42, org);
 });
@@ -173,6 +181,14 @@ Then("the installation token was used only for way A calls", function (this: Das
   const withToken = this.github.seen.filter((s) => s.auth === `token ${INSTALL_TOKEN}`);
   assert.equal(withToken.length, 3);
   assert.ok(withToken.every((s) => !s.path.startsWith("/user")));
+});
+Then("GitHub was not asked about {string} as the app", function (this: Dashboard, org: string) {
+  const asApp = this.github.seen.filter((s) => s.auth?.startsWith("token ") || s.auth?.startsWith("Bearer ey"));
+  assert.deepEqual(
+    asApp.map((s) => s.path).filter((p) => p !== "/app"),
+    [],
+    `the app's key was used for ${org}`,
+  );
 });
 Then("GitHub was not asked about {string}", function (this: Dashboard, path: string) {
   assert.ok(!this.github.seen.some((s) => s.path.startsWith(path)));

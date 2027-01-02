@@ -22,9 +22,11 @@ export class FakeGitHub {
   url = "";
   seen: Seen[] = [];
   /** The orgs the person belongs to, with their role. */
-  memberships: { org: string; role: "admin" | "member" }[] = [];
+  memberships: { org: string; role: "admin" | "member"; state?: "active" | "pending" }[] = [];
   /** Orgs the reader app is installed on, by installation id. */
   installations = new Map<number, string>();
+  /** The status GitHub answers a question about one membership with, when it is failing. */
+  membershipFails?: number;
   orgIds = new Map<string, number>();
   /** Answers for the org reads, by way ("A" installation token, "B" user token) and path. */
   answers: Record<"A" | "B", Map<string, Canned>> = { A: new Map(), B: new Map() };
@@ -75,9 +77,9 @@ export class FakeGitHub {
         ? {
             status: 200,
             body: {
-              installations: [...this.installations.values()].map((login) => ({
-                account: { login, type: "Organization" },
-              })),
+              installations: [...this.installations]
+                .filter(([, login]) => this.memberships.some((m) => m.org === login))
+                .map(([id, login]) => ({ id, account: { login, type: "Organization" } })),
             },
           }
         : { status: 401 };
@@ -85,6 +87,15 @@ export class FakeGitHub {
       return asUser
         ? { status: 200, body: this.memberships.map((m) => ({ role: m.role, organization: { login: m.org } })) }
         : { status: 401 };
+    const one = /^\/user\/memberships\/orgs\/([^/]+)$/.exec(p);
+    if (one) {
+      if (!asUser) return { status: 401 };
+      if (this.membershipFails) return { status: this.membershipFails };
+      const mine = this.memberships.find((m) => m.org === one[1]);
+      return mine
+        ? { status: 200, body: { state: mine.state ?? "active", role: mine.role, organization: { login: mine.org } } }
+        : { status: 404, body: { message: "Not Found" } };
+    }
     if (p === "/app")
       return this.jwtOk(auth) ? { status: 200, body: { slug: "sustenaut-reader-test" } } : { status: 401 };
     let m = /^\/orgs\/([^/]+)\/installation$/.exec(p);
